@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>کیلومترشمار GPS</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  font-family: Tahoma, Vazirmatn, sans-serif;
+  background: #0f172a;
+  color: #e2e8f0;
+  min-height: 100vh;
+  display: flex;
+  justify-content: center;
+  padding: 16px;
+  -webkit-user-select: none; user-select: none;
+}
+.app { width: 100%; max-width: 420px; display: flex; flex-direction: column; gap: 14px; }
+
+.header {
+  display: flex; justify-content: space-between; align-items: center;
+  background: #1e293b; padding: 12px 16px; border-radius: 14px; font-size: 13px;
+}
+.date { color: #94a3b8; }
+.status { color: #38bdf8; font-weight: 600; }
+.status.active { color: #4ade80; }
+.status.error { color: #f87171; }
+
+.speed-box {
+  background: linear-gradient(135deg, #1e293b, #0b1220);
+  border-radius: 20px; padding: 30px 20px; text-align: center;
+  border: 1px solid #334155;
+}
+.speed-value {
+  font-size: 90px; font-weight: 700; color: #38bdf8; line-height: 1;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 0 30px rgba(56,189,248,0.45);
+}
+.speed-unit { color: #94a3b8; font-size: 14px; margin-top: 8px; }
+
+.stats { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.stat { background: #1e293b; border-radius: 14px; padding: 14px; text-align: center; }
+.stat-label { font-size: 12px; color: #94a3b8; margin-bottom: 6px; }
+.stat-value { font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.stat-unit { font-size: 11px; color: #64748b; margin-top: 4px; }
+
+.oil-bar-container { height: 10px; background: #1e293b; border-radius: 5px; overflow: hidden; }
+.oil-bar {
+  height: 100%; width: 0%;
+  background: linear-gradient(90deg, #22c55e, #eab308, #ef4444);
+  transition: width 0.3s; border-radius: 5px;
+}
+
+.controls { display: flex; flex-direction: column; gap: 10px; }
+.btn {
+  padding: 16px; border: none; border-radius: 14px; font-size: 16px;
+  font-weight: 600; cursor: pointer; font-family: inherit;
+  background: #334155; color: #e2e8f0; transition: all 0.15s;
+}
+.btn:active { transform: scale(0.97); }
+.btn.primary { background: #0ea5e9; color: white; }
+.btn.primary.active { background: #ef4444; }
+.btn.danger { background: #7f1d1d; color: #fecaca; }
+.btn.small { padding: 10px; font-size: 14px; }
+
+.settings {
+  background: #1e293b; border-radius: 14px; padding: 14px;
+  display: flex; flex-direction: column; gap: 10px;
+}
+.settings label { font-size: 13px; color: #94a3b8; }
+.settings input {
+  padding: 12px; border-radius: 10px; border: 1px solid #334155;
+  background: #0f172a; color: #e2e8f0; font-size: 16px;
+  font-family: inherit; text-align: center;
+}
+
+.alert-overlay {
+  position: fixed; inset: 0; background: rgba(0,0,0,0.85);
+  display: none; align-items: center; justify-content: center;
+  z-index: 100; padding: 20px;
+}
+.alert-overlay.show { display: flex; }
+.alert-box {
+  background: #7f1d1d; border: 2px solid #ef4444; border-radius: 20px;
+  padding: 30px 20px; text-align: center; max-width: 340px;
+  animation: pulse 1s infinite;
+}
+@keyframes pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(239,68,68,0.7); }
+  50% { box-shadow: 0 0 0 20px rgba(239,68,68,0); }
+}
+.alert-box h2 { color: #fecaca; margin-bottom: 10px; font-size: 22px; }
+.alert-box p { color: #fecaca; margin-bottom: 20px; font-size: 14px; }
+.alert-box .btn { background: #ef4444; color: white; width: 100%; }
+
+.note { font-size: 11px; color: #64748b; text-align: center; line-height: 1.7; }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="header">
+    <div class="date" id="dateDisplay">—</div>
+    <div class="status" id="statusDisplay">آماده</div>
+  </div>
+
+  <div class="speed-box">
+    <div class="speed-value" id="speedValue">0</div>
+    <div class="speed-unit">کیلومتر بر ساعت</div>
+  </div>
+
+  <div class="stats">
+    <div class="stat">
+      <div class="stat-label">مسافت این سفر</div>
+      <div class="stat-value" id="tripDistance">0.00</div>
+      <div class="stat-unit">کیلومتر</div>
+    </div>
+    <div class="stat">
+      <div class="stat-label">تا تعویض روغن</div>
+      <div class="stat-value" id="oilRemaining">—</div>
+      <div class="stat-unit">کیلومتر باقی‌مانده</div>
+    </div>
+  </div>
+
+  <div class="oil-bar-container">
+    <div class="oil-bar" id="oilBar"></div>
+  </div>
+
+  <div class="controls">
+    <button id="startBtn" class="btn primary">▶ شروع</button>
+    <button id="resetTripBtn" class="btn">صفر کردن مسافت سفر</button>
+    <button id="resetOilBtn" class="btn danger">تعویض روغن انجام شد</button>
+  </div>
+
+  <div class="settings">
+    <label>فاصله تعویض روغن (کیلومتر):</label>
+    <input type="number" id="oilIntervalInput" value="5000" min="50" step="50" inputmode="numeric">
+    <button id="saveSettingsBtn" class="btn small">ذخیره تنظیمات</button>
+  </div>
+
+  <div class="note">
+    ⚠️ برای کارکرد GPS، صفحه باید از طریق <b>HTTPS</b> یا <b>localhost</b> باز شود.
+    <br>در iOS حتماً از Safari استفاده کنید.
+  </div>
+</div>
+
+<div class="alert-overlay" id="alertOverlay">
+  <div class="alert-box">
+    <h2>⚠️ زمان تعویض روغن</h2>
+    <p id="alertText">به مسافت تعیین‌شده رسیدید</p>
+    <button class="btn" id="alertCloseBtn">متوجه شدم</button>
+  </div>
+</div>
+
+<script>
+/* ============ تبدیل تاریخ میلادی به شمسی ============ */
+function toJalali(gy, gm, gd) {
+  const g_d_m = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334];
+  let jy = (gy <= 1600) ? 0 : 979;
+  gy -= (gy <= 1600) ? 621 : 1600;
+  const gy2 = (gm > 2) ? (gy + 1) : gy;
+  let days = (365 * gy) + Math.floor((gy2 + 3) / 4) - Math.floor((gy2 + 99) / 100)
+           + Math.floor((gy2 + 399) / 400) - 80 + gd + g_d_m[gm - 1];
+  jy += 33 * Math.floor(days / 12053);
+  days %= 12053;
+  jy += 4 * Math.floor(days / 1461);
+  days %= 1461;
+  if (days > 365) {
+    jy += Math.floor((days - 1) / 365);
+    days = (days - 1) % 365;
+  }
+  const jm = (days < 186) ? 1 + Math.floor(days / 31) : 7 + Math.floor((days - 186) / 30);
+  const jd = 1 + ((days < 186) ? (days % 31) : ((days - 186) % 30));
+  return [jy, jm, jd];
+}
+
+const JALALI_MONTHS = ['فروردین','اردیبهشت','خرداد','تیر','مرداد','شهریور',
+                       'مهر','آبان','آذر','دی','بهمن','اسفند'];
+const WEEKDAYS = ['یکشنبه','دوشنبه','سه‌شنبه','چهارشنبه','پنجشنبه','جمعه','شنبه'];
+
+function formatShamsi(d) {
+  const [jy, jm, jd] = toJalali(d.getFullYear(), d.getMonth() + 1, d.getDate());
+  return `${WEEKDAYS[d.getDay()]} ${jd} ${JALALI_MONTHS[jm - 1]} ${jy}`;
+}
+function formatTime(d) {
+  return [d.getHours(), d.getMinutes(), d.getSeconds()]
+    .map(n => String(n).padStart(2, '0')).join(':');
+}
+
+/* ============ هاروساین: فاصله دو نقطه (کیلومتر) ============ */
+function haversine(lat1, lon1, lat2, lon2) {
+  const R = 6371;
+  const dLat = (lat2 - lat1) * Math.PI / 180;
+  const dLon = (lon2 - lon1) * Math.PI / 180;
+  const a = Math.sin(dLat / 2) ** 2
+          + Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180)
+          * Math.sin(dLon / 2) ** 2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+/* ============ وضعیت ============ */
+const state = {
+  tracking: false,
+  tripDistance: 0,
+  oilDistance: 0,
+  oilInterval: 5000,
+  currentSpeed: 0,
+  watchId: null,
+  lastPos: null,
+  lastTime: null,
+  alertShown: false,
+};
+
+function loadState() {
+  try {
+    const s = JSON.parse(localStorage.getItem('gpsOdometer') || '{}');
+    if (typeof s.tripDistance === 'number') state.tripDistance = s.tripDistance;
+    if (typeof s.oilDistance === 'number')  state.oilDistance  = s.oilDistance;
+    if (typeof s.oilInterval === 'number')  state.oilInterval  = s.oilInterval;
+  } catch (e) {}
+}
+function saveState() {
+  try {
+    localStorage.setItem('gpsOdometer', JSON.stringify({
+      tripDistance: state.tripDistance,
+      oilDistance:  state.oilDistance,
+      oilInterval:  state.oilInterval,
+    }));
+  } catch (e) {}
+}
+
+/* ============ GPS ============ */
+function onPosition(pos) {
+  const c = pos.coords;
+  const now = pos.timestamp || Date.now();
+  const acc = c.accuracy || 999;
+
+  if (state.tracking) {
+    setStatus(`فعال (دقت ±${Math.round(acc)}م)`, 'active');
+  }
+
+  // محاسبه حرکت از موقعیت قبلی
+  let movedKm = 0;
+  let calcSpeed = null;
+
+  if (state.lastPos && state.lastTime) {
+    const dt = (now - state.lastTime) / 1000;
+    if (dt >= 0.4 && dt <= 30) {
+      const d = haversine(state.lastPos.lat, state.lastPos.lon, c.latitude, c.longitude);
+      if (acc <= 80) {
+        const v = (d / dt) * 3600;
+        if (v <= 250) {          // فیلتر پرش‌های غیرواقعی
+          movedKm = d;
+          calcSpeed = v;
+        }
+      }
+    }
+  }
+
+  // سرعت نمایشی: اولویت با سرعت خود GPS
+  let speedKmh = 0;
+  if (c.speed !== null && c.speed !== undefined && isFinite(c.speed)
+      && c.speed >= 0 && c.speed < 80) {
+    speedKmh = c.speed * 3.6;
+  } else if (calcSpeed !== null) {
+    speedKmh = calcSpeed;
+  }
+  if (speedKmh < 1.5) speedKmh = 0;
+
+  // نرم‌سازی سرعت
+  state.currentSpeed = state.currentSpeed * 0.6 + speedKmh * 0.4;
+
+  // افزودن مسافت (فقط وقتی واقعاً در حال حرکت است)
+  const moving = (c.speed !== null && c.speed !== undefined && isFinite(c.speed))
+    ? (c.speed * 3.6 > 2.5)
+    : (calcSpeed !== null && calcSpeed > 4);
+
+  if (moving && movedKm > 0 && calcSpeed !== null && calcSpeed < 250 && acc <= 80) {
+    state.tripDistance += movedKm;
+    state.oilDistance  += movedKm;
+    saveState();
+  }
+
+  state.lastPos = { lat: c.latitude, lon: c.longitude };
+  state.lastTime = now;
+
+  updateUI();
+  checkOilAlert();
+}
+
+function onError(err) {
+  let msg = 'خطای GPS';
+  if (err.code === 1) msg = 'دسترسی رد شد';
+  else if (err.code === 2) msg = 'موقعیت پیدا نشد';
+  else if (err.code === 3) msg = 'مهلت GPS تمام شد';
+  setStatus(msg, 'error');
+}
+
+/* ============ شروع / توقف ============ */
+function startTracking() {
+  if (!navigator.geolocation) {
+    setStatus('GPS پشتیبانی نمی‌شود', 'error');
+    return;
+  }
+  state.tracking = true;
+  state.lastPos = null;
+  state.lastTime = null;
+  state.watchId = navigator.geolocation.watchPosition(onPosition, onError, {
+    enableHighAccuracy: true,
+    maximumAge: 1000,
+    timeout: 20000,
+  });
+  setStatus('در حال دریافت GPS...', 'active');
+  const btn = document.getElementById('startBtn');
+  btn.textContent = '⏸ توقف';
+  btn.classList.add('active');
+
+  // اگر از قبل از حد گذشته بود، هشدار بده
+  if (state.oilDistance >= state.oilInterval && !state.alertShown) {
+    state.alertShown = true;
+    showOilAlert();
+  }
+}
+
+function stopTracking() {
+  state.tracking = false;
+  if (state.watchId !== null) {
+    navigator.geolocation.clearWatch(state.watchId);
+    state.watchId = null;
+  }
+  state.currentSpeed = 0;
+  state.lastPos = null;
+  state.lastTime = null;
+  setStatus('متوقف', '');
+  const btn = document.getElementById('startBtn');
+  btn.textContent = '▶ شروع';
+  btn.classList.remove('active');
+  updateUI();
+}
+
+/* ============ نمایش ============ */
+function setStatus(text, cls) {
+  const el = document.getElementById('statusDisplay');
+  el.textContent = text;
+  el.className = 'status ' + (cls || '');
+}
+
+function updateUI() {
+  document.getElementById('speedValue').textContent = Math.round(state.currentSpeed);
+  document.getElementById('tripDistance').textContent = state.tripDistance.toFixed(2);
+  const remaining = Math.max(0, state.oilInterval - state.oilDistance);
+  document.getElementById('oilRemaining').textContent = remaining.toFixed(0);
+  const pct = Math.min(100, (state.oilDistance / state.oilInterval) * 100);
+  document.getElementById('oilBar').style.width = pct + '%';
+}
+
+function updateDate() {
+  const now = new Date();
+  document.getElementById('dateDisplay').textContent =
+    formatShamsi(now) + ' — ' + formatTime(now);
+}
+setInterval(updateDate, 1000);
+
+/* ============ هشدار تعویض روغن ============ */
+function checkOilAlert() {
+  if (state.oilDistance >= state.oilInterval) {
+    if (!state.alertShown) {
+      state.alertShown = true;
+      showOilAlert();
+    }
+  } else if (state.oilDistance < state.oilInterval * 0.9) {
+    state.alertShown = false;
+  }
+}
+
+function showOilAlert() {
+  document.getElementById('alertText').textContent =
+    `شما ${state.oilDistance.toFixed(0)} کیلومتر از ${state.oilInterval} کیلومتر گذشته‌اید.`;
+  document.getElementById('alertOverlay').classList.add('show');
+  vibrate();
+  beep();
+}
+
+function vibrate() {
+  if (navigator.vibrate) navigator.vibrate([300, 150, 300, 150, 300]);
+}
+
+function beep() {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    const ctx = new AudioCtx();
+    for (let i = 0; i < 3; i++) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.connect(gain); gain.connect(ctx.destination);
+      osc.frequency.value = 880;
+      const t = ctx.currentTime + i * 0.4;
+      gain.gain.setValueAtTime(0.3, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.3);
+      osc.start(t); osc.stop(t + 0.3);
+    }
+    setTimeout(() => ctx.close(), 2000);
+  } catch (e) {}
+}
+
+/* ============ رویدادها ============ */
+document.getElementById('startBtn').addEventListener('click', () => {
+  if (state.tracking) stopTracking(); else startTracking();
+});
+
+document.getElementById('resetTripBtn').addEventListener('click', () => {
+  if (confirm('مسافت این سفر صفر شود؟')) {
+    state.tripDistance = 0;
+    saveState();
+    updateUI();
+  }
+});
+
+document.getElementById('resetOilBtn').addEventListener('click', () => {
+  if (confirm('شمارنده تعویض روغن صفر شود؟')) {
+    state.oilDistance = 0;
+    state.alertShown = false;
+    saveState();
+    updateUI();
+  }
+});
+
+document.getElementById('saveSettingsBtn').addEventListener('click', () => {
+  const val = parseFloat(document.getElementById('oilIntervalInput').value);
+  if (isFinite(val) && val >= 50) {
+    state.oilInterval = val;
+    state.alertShown = false;
+    saveState();
+    checkOilAlert();
+    updateUI();
+  } else {
+    alert('مقدار باید حداقل ۵۰ کیلومتر باشد');
+  }
+});
+
+document.getElementById('alertCloseBtn').addEventListener('click', () => {
+  document.getElementById('alertOverlay').classList.remove('show');
+});
+
+/* ============ شروع برنامه ============ */
+loadState();
+document.getElementById('oilIntervalInput').value = state.oilInterval;
+updateUI();
+updateDate();
+</script>
+</body>
+</html>
